@@ -46,6 +46,7 @@ async function api(path, body) {
 function setType(value) {
   document.querySelector(`input[name=type][value=${value}]`).checked = true;
   $("qualityRow").hidden = value !== "video";
+  $("audioRow").hidden = value !== "audio";
   $("save").hidden = true;
 }
 
@@ -115,11 +116,31 @@ $("linkForm").onsubmit = (event) => {
 
 $("download").onclick = () => busy("بحمّل على السيرفر… ممكن ياخد دقيقة", async () => {
   $("save").hidden = true;
-  const file = await api("/v1/links", { url: current, type: typeValue(), max_height: Number($("quality").value) });
+  const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const bar = $("progress");
+  bar.removeAttribute("value"); // moving bar until the size is known
+  bar.hidden = false;
+  const poll = setInterval(async () => {
+    const data = await fetch(`/v1/progress/${id}`).then((r) => r.json()).catch(() => ({}));
+    if (data.percent > 0) {
+      bar.value = data.percent;
+      status(data.percent < 99 ? `بحمّل على السيرفر… ${data.percent}%` : "بجهّز الملف…", "busy");
+    }
+  }, 1000);
+  let file;
+  try {
+    file = await api("/v1/links", {
+      url: current, type: typeValue(), max_height: Number($("quality").value),
+      audio_format: $("audioFormat").value, progress_id: id,
+    });
+  } finally {
+    clearInterval(poll);
+    bar.hidden = true;
+  }
   $("save").href = file.path;
   $("save").textContent = `احفظ الملف (${(file.size / 1048576).toFixed(1)} MB)`;
   $("save").hidden = false;
-  status(`${file.filename} جاهز. اللينك شغال ${file.expires_minutes} دقايق.`);
+  status(`${file.filename} جاهز. اللينك شغال ${file.expires_minutes} دقايق تقريباً.`);
   $("save").click();
 });
 
