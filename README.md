@@ -24,6 +24,9 @@ The website has copyable examples.
 `POST /v1/direct` returns the platform's own media address (`{"url": null}` when
 there is none) for Facebook, X, Pinterest and Twitch.
 
+`GET /api/tiktok/search?q=chess` returns TikTok video links found through the Brave
+Search API (needs `BRAVE_API_KEY`). Send a result URL to `POST /api/tiktok` to download it.
+
 | Variable | Default | |
 |---|---|---|
 | `API_KEY` | none | requests sending it as `X-API-Key` skip the rate limit |
@@ -32,6 +35,7 @@ there is none) for Facebook, X, Pinterest and Twitch.
 | `YOUTUBE_PROXY` | none | residential HTTP proxy (`http://user:pass@host:port`) for YouTube links |
 | `PLATFORM_PROXY` | none | same, for all supported platforms |
 | `PLATFORM_DELAY_SECONDS` | 2 | minimum gap between requests to one platform |
+| `BRAVE_API_KEY` | none | enables the TikTok search |
 | `MAX_FILE_MB` | 500 | largest download |
 | `DOWNLOAD_TIMEOUT_SECONDS` | 600 | per download |
 | `MAX_CONCURRENT_DOWNLOADS` | 3 | further requests get 429 |

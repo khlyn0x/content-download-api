@@ -235,3 +235,39 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
   };
 });
 renderApi();
+
+$("searchApi").textContent = `curl "${location.origin}/api/tiktok/search?q=chess"`;
+$("searchForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("searchGo").disabled = true;
+  $("searchResults").replaceChildren();
+  $("searchStatus").textContent = "بدوّر…";
+  try {
+    const response = await fetch(`/api/tiktok/search?q=${encodeURIComponent($("words").value.trim())}`);
+    if (response.status === 503) throw new Error("البحث لسه مش متفعّل.");
+    if (response.status === 429) throw new Error("وصلت للحد الأقصى، جرّب بعدين.");
+    if (!response.ok) throw new Error("البحث مااشتغلش، جرّب تاني.");
+    const { results } = await response.json();
+    $("searchStatus").textContent = results.length ? `${results.length} نتيجة` : "مفيش نتايج.";
+    $("searchResults").replaceChildren(...results.map((found) => {
+      const item = document.createElement("li");
+      if (found.thumbnail) {
+        const image = Object.assign(document.createElement("img"), { src: found.thumbnail, alt: "", referrerPolicy: "no-referrer" });
+        item.append(image);
+      }
+      const link = Object.assign(document.createElement("a"), { href: found.url, textContent: found.title || found.url, target: "_blank", rel: "noreferrer noopener", dir: "auto" });
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "ghost", textContent: "تحميل" });
+      button.onclick = () => {
+        $("url").value = found.url;
+        $("linkForm").requestSubmit();
+        $("linkForm").scrollIntoView({ behavior: "smooth" });
+      };
+      item.append(link, button);
+      return item;
+    }));
+  } catch (error) {
+    $("searchStatus").textContent = error.message;
+  } finally {
+    $("searchGo").disabled = false;
+  }
+};
