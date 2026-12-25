@@ -23,6 +23,9 @@ from .proxy import start_proxy
 # Open to everyone unless REQUIRE_API_KEY=true. API_KEY, when sent, skips the rate limit.
 API_KEY = os.environ.get("API_KEY", "")
 REQUIRE_API_KEY = os.environ.get("REQUIRE_API_KEY", "").lower() == "true"
+# YouTube refuses many data-center addresses. An HTTP proxy with a residential
+# address (http://user:pass@host:port) is used for YouTube links only.
+YOUTUBE_PROXY = os.environ.get("YOUTUBE_PROXY", "")
 RATE_LIMIT = int(os.environ.get("RATE_LIMIT_PER_HOUR", "60"))
 MAX_BYTES = int(os.environ.get("MAX_FILE_MB", "500")) * 1024 * 1024
 MAX_SECONDS = int(os.environ.get("DOWNLOAD_TIMEOUT_SECONDS", "600"))
@@ -95,7 +98,9 @@ def ydl_options(**extra) -> dict:
 
 
 def error_text(error: Exception) -> str:
-    return str(error).removeprefix("ERROR: ")
+    text = str(error).removeprefix("ERROR: ")
+    # The proxy address carries a password.
+    return text.replace(YOUTUBE_PROXY, "[proxy]") if YOUTUBE_PROXY else text
 
 
 # YouTube bot-checks server addresses now and then, and not for every player
@@ -106,6 +111,9 @@ NEEDS_BROWSER = ("No video formats found", "HTTP Error 403")
 
 def extract(options: dict, url: str, download: bool) -> dict:
     """Run yt-dlp, trying other ways in when a site turns the first one down."""
+    host = urlsplit(url).hostname or ""
+    if YOUTUBE_PROXY and any(host == d or host.endswith(f".{d}") for d in ("youtube.com", "youtu.be")):
+        options = {**options, "proxy": YOUTUBE_PROXY}
     retries: list[dict] | None = None
     attempt = options
     while True:

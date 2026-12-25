@@ -26,6 +26,7 @@ The website has copyable examples.
 | `API_KEY` | none | requests sending it as `X-API-Key` skip the rate limit |
 | `REQUIRE_API_KEY` | false | `true` rejects requests without the key |
 | `RATE_LIMIT_PER_HOUR` | 60 | requests per visitor IP |
+| `YOUTUBE_PROXY` | none | residential HTTP proxy (`http://user:pass@host:port`) for YouTube links |
 | `MAX_FILE_MB` | 500 | largest download |
 | `DOWNLOAD_TIMEOUT_SECONDS` | 600 | per download |
 | `MAX_CONCURRENT_DOWNLOADS` | 3 | further requests get 429 |
