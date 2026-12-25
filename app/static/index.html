@@ -65,6 +65,18 @@
       <a id="save" class="primary wide save" hidden download></a>
     </section>
 
+    <section class="card" aria-labelledby="searchTitle">
+      <h2 id="searchTitle">بحث في تيكتوك</h2>
+      <form id="searchForm" class="search">
+        <input id="words" type="search" maxlength="100" placeholder="مثلا: chess" aria-label="كلمة البحث" dir="auto" required>
+        <button class="primary" id="searchGo">ابحث</button>
+      </form>
+      <p id="searchStatus" class="muted" role="status"></p>
+      <ul id="searchResults"></ul>
+      <p class="muted">API:</p>
+      <pre id="searchApi" dir="ltr"></pre>
+    </section>
+
     <section id="api" class="card" aria-labelledby="apiTitle">
       <h2 id="apiTitle">الـ API</h2>
       <p class="muted">اختار المنصة وانسخ الكود.</p>

@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yt_dlp
 from yt_dlp.networking.impersonate import ImpersonateTarget
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
@@ -27,6 +28,7 @@ REQUIRE_API_KEY = os.environ.get("REQUIRE_API_KEY", "").lower() == "true"
 # address (http://user:pass@host:port) is used for YouTube links only.
 YOUTUBE_PROXY = os.environ.get("YOUTUBE_PROXY", "")
 # Same, for every platform in PLATFORMS. A rotating residential proxy works best.
+BRAVE_API_KEY = os.environ.get("BRAVE_API_KEY", "")
 PLATFORM_PROXY = os.environ.get("PLATFORM_PROXY", "")
 # Requests to one platform start at least this far apart, so bursts queue.
 PLATFORM_DELAY = float(os.environ.get("PLATFORM_DELAY_SECONDS", "2"))
@@ -346,6 +348,50 @@ PLATFORMS = {
     "soundcloud": ("soundcloud.com",),
     "dailymotion": ("dailymotion.com", "dai.ly"),
 }
+
+
+VIDEO_LINK = re.compile(r"https://(?:www\.)?tiktok\.com/@[\w.-]+/video/\d+")
+search_cache: dict[str, tuple[float, list]] = {}
+
+
+def brave_results(words: str) -> list[dict]:
+    """TikTok video pages that the Brave Search API knows for these words."""
+    cached = search_cache.get(words)
+    if cached and time.monotonic() - cached[0] < 3600:
+        return cached[1]
+    found: dict[str, dict] = {}
+    try:
+        response = httpx.get(
+            "https://api.search.brave.com/res/v1/web/search",
+            params={"q": f"site:tiktok.com inurl:video {words}", "count": 20, "text_decorations": "false"},
+            headers={"X-Subscription-Token": BRAVE_API_KEY, "Accept": "application/json"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        items = response.json().get("web", {}).get("results", [])
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "The search service did not answer, try again later")
+    for item in items:
+        match = VIDEO_LINK.match(item.get("url", ""))
+        if match:
+            found.setdefault(match.group(), {
+                "url": match.group(),
+                "title": item.get("title", ""),
+                "thumbnail": (item.get("thumbnail") or {}).get("src"),
+            })
+    search_cache[words] = (time.monotonic(), list(found.values()))
+    while len(search_cache) > 200:
+        search_cache.pop(next(iter(search_cache), None), None)
+    return search_cache.get(words, (0, list(found.values())))[1]
+
+
+@app.get("/api/tiktok/search", dependencies=[Depends(guard)])
+def tiktok_search(q: str = Query(min_length=1, max_length=100)):
+    """Search TikTok videos. Each result URL can be sent to POST /api/tiktok."""
+    if not BRAVE_API_KEY:
+        raise HTTPException(503, "Search is not set up: BRAVE_API_KEY is missing")
+    words = " ".join(q.split()).lower()
+    return {"query": words, "results": brave_results(words)}
 
 
 @app.post("/api/{platform}", dependencies=[Depends(guard)], response_class=FileResponse)
