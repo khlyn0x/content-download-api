@@ -21,6 +21,9 @@ Each popular platform also has its own endpoint with the same body and response:
 `POST /api/{youtube|tiktok|instagram|facebook|x|pinterest|twitch|soundcloud|dailymotion}`.
 The website has copyable examples.
 
+`POST /v1/direct` returns the platform's own media address (`{"url": null}` when
+there is none) for Facebook, X, Pinterest and Twitch.
+
 | Variable | Default | |
 |---|---|---|
 | `API_KEY` | none | requests sending it as `X-API-Key` skip the rate limit |

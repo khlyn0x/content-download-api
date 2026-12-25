@@ -43,7 +43,12 @@ async function api(path, body) {
   return data;
 }
 
+function hideDirect() {
+  $("direct").hidden = $("directHelp").hidden = true;
+}
+
 function setType(value) {
+  hideDirect();
   document.querySelector(`input[name=type][value=${value}]`).checked = true;
   $("qualityRow").hidden = value !== "video";
   $("audioRow").hidden = value !== "audio";
@@ -67,6 +72,7 @@ function show(url, info) {
   if (info.thumbnail) $("thumb").src = info.thumbnail;
   $("options").hidden = list;
   $("save").hidden = true;
+  hideDirect();
   $("entries").replaceChildren(...(list ? info.entries : []).map((entry) => {
     const item = document.createElement("li");
     const button = document.createElement("button");
@@ -82,7 +88,7 @@ function show(url, info) {
 }
 
 async function busy(message, work) {
-  const controls = [$("go"), $("download")];
+  const controls = [$("go"), $("download"), $("viaServer")];
   controls.forEach((c) => (c.disabled = true));
   status(message, "busy");
   try {
@@ -114,8 +120,23 @@ $("linkForm").onsubmit = (event) => {
   });
 };
 
-$("download").onclick = () => busy("بحمّل على السيرفر… ممكن ياخد دقيقة", async () => {
+$("download").onclick = () => busy("بجيب الرابط…", async () => {
   $("save").hidden = true;
+  hideDirect();
+  // Failing to get a direct address is fine: the server download still works.
+  const found = typeValue() === "video"
+    ? await api("/v1/direct", { url: current, max_height: Number($("quality").value) }).catch(() => ({}))
+    : {};
+  if (!found.url) return serverDownload();
+  $("direct").href = found.url;
+  $("direct").hidden = $("directHelp").hidden = false;
+  status("الرابط جاهز، والفيديو هينزل من المنصة لجهازك على طول.");
+});
+
+$("viaServer").onclick = () => busy("بحمّل على السيرفر…", serverDownload);
+
+async function serverDownload() {
+  status("بحمّل على السيرفر… ممكن ياخد دقيقة", "busy");
   const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
   const bar = $("progress");
   bar.removeAttribute("value"); // moving bar until the size is known
@@ -142,7 +163,7 @@ $("download").onclick = () => busy("بحمّل على السيرفر… ممكن
   $("save").hidden = false;
   status(`${file.filename} جاهز. اللينك شغال ${file.expires_minutes} دقايق تقريباً.`);
   $("save").click();
-});
+}
 
 document.querySelectorAll("input[name=type]").forEach((radio) => (radio.onchange = () => setType(radio.value)));
 $("url").oninput = () => { $("result").hidden = true; status(""); };
