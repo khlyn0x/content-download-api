@@ -41,18 +41,24 @@
       <div id="options">
         <div class="types" role="radiogroup" aria-label="نوع التحميل">
           <label><input type="radio" name="type" value="video" checked><span>فيديو</span></label>
-          <label><input type="radio" name="type" value="audio"><span>صوت MP3</span></label>
+          <label><input type="radio" name="type" value="audio"><span>صوت</span></label>
           <label><input type="radio" name="type" value="file"><span>ملف مباشر</span></label>
         </div>
         <label class="quality" id="qualityRow">أقصى جودة
           <select id="quality">
             <option value="2160">4K</option><option value="1440">1440p</option>
-            <option value="1080" selected>1080p</option><option value="720">720p</option>
+            <option value="1080">1080p</option><option value="720" selected>720p</option>
             <option value="480">480p</option><option value="360">360p</option>
+          </select>
+        </label>
+        <label class="quality" id="audioRow" hidden>صيغة الصوت
+          <select id="audioFormat">
+            <option value="original" selected>الأصلي M4A (أسرع)</option><option value="mp3">MP3</option>
           </select>
         </label>
         <button id="download" class="primary wide" type="button">تحميل</button>
       </div>
+      <progress id="progress" max="100" hidden></progress>
       <a id="save" class="primary wide save" hidden download></a>
     </section>
 
@@ -72,7 +78,7 @@
 
     <ul class="features">
       <li><strong>مواقع كتير</strong><span>أكتر من ألف موقع مدعوم</span></li>
-      <li><strong>فيديو وصوت</strong><span>اختار الجودة أو حوّل لـ MP3</span></li>
+      <li><strong>فيديو وصوت</strong><span>اختار الجودة أو نزّل الصوت بس</span></li>
       <li><strong>من غير برامج</strong><span>من الموبايل أو الكمبيوتر</span></li>
     </ul>
   </main>

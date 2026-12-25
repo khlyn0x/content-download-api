@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 from .proxy import start_proxy
 
@@ -26,6 +26,10 @@ REQUIRE_API_KEY = os.environ.get("REQUIRE_API_KEY", "").lower() == "true"
 # YouTube refuses many data-center addresses. An HTTP proxy with a residential
 # address (http://user:pass@host:port) is used for YouTube links only.
 YOUTUBE_PROXY = os.environ.get("YOUTUBE_PROXY", "")
+# Same, for every platform in PLATFORMS. A rotating residential proxy works best.
+PLATFORM_PROXY = os.environ.get("PLATFORM_PROXY", "")
+# Requests to one platform start at least this far apart, so bursts queue.
+PLATFORM_DELAY = float(os.environ.get("PLATFORM_DELAY_SECONDS", "2"))
 RATE_LIMIT = int(os.environ.get("RATE_LIMIT_PER_HOUR", "60"))
 MAX_BYTES = int(os.environ.get("MAX_FILE_MB", "500")) * 1024 * 1024
 MAX_SECONDS = int(os.environ.get("DOWNLOAD_TIMEOUT_SECONDS", "600"))
@@ -42,6 +46,10 @@ LINK_MINUTES = 10
 MAX_LINKS = 6
 links: dict[str, tuple[Path, Path]] = {}
 links_lock = threading.Lock()
+# What was asked for -> (token, expiry), so a repeat request downloads nothing.
+ready: dict[tuple, tuple[str, float]] = {}
+info_cache: dict[str, tuple[float, dict]] = {}
+progresses: dict[str, int] = {}
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="LYNO DOWN", version="1.1.0")
@@ -79,6 +87,9 @@ class InfoRequest(BaseModel):
 
 class DownloadRequest(InfoRequest):
     type: Literal["video", "audio", "file"] = "video"
+    # "original" keeps the source audio, which skips the slow conversion.
+    audio_format: Literal["mp3", "original"] = "mp3"
+    progress_id: str | None = Field(None, max_length=64)
     max_height: Literal[360, 480, 720, 1080, 1440, 2160] = 1080
 
 
@@ -99,8 +110,10 @@ def ydl_options(**extra) -> dict:
 
 def error_text(error: Exception) -> str:
     text = str(error).removeprefix("ERROR: ")
-    # The proxy address carries a password.
-    return text.replace(YOUTUBE_PROXY, "[proxy]") if YOUTUBE_PROXY else text
+    # Proxy addresses carry passwords.
+    for proxy in filter(None, (YOUTUBE_PROXY, PLATFORM_PROXY)):
+        text = text.replace(proxy, "[proxy]")
+    return text
 
 
 # YouTube bot-checks server addresses now and then, and not for every player
@@ -109,11 +122,36 @@ YOUTUBE_CLIENTS = ("web_embedded", "tv_simply", "android_vr", None)
 NEEDS_BROWSER = ("No video formats found", "HTTP Error 403")
 
 
+next_start: dict[str, float] = {}
+pace_lock = threading.Lock()
+
+
+def platform_of(url: str) -> str | None:
+    host = urlsplit(url).hostname or ""
+    for name, domains in PLATFORMS.items():
+        if any(host == d or host.endswith(f".{d}") for d in domains):
+            return name
+    return None
+
+
+def pace(platform: str):
+    with pace_lock:
+        now = time.monotonic()
+        start = max(now, next_start.get(platform, 0))
+        if start - now > 30:
+            raise HTTPException(429, "Too many requests for this platform, try again shortly")
+        next_start[platform] = start + PLATFORM_DELAY
+    time.sleep(start - now)
+
+
 def extract(options: dict, url: str, download: bool) -> dict:
     """Run yt-dlp, trying other ways in when a site turns the first one down."""
-    host = urlsplit(url).hostname or ""
-    if YOUTUBE_PROXY and any(host == d or host.endswith(f".{d}") for d in ("youtube.com", "youtu.be")):
-        options = {**options, "proxy": YOUTUBE_PROXY}
+    platform = platform_of(url)
+    if platform:
+        pace(platform)
+        proxy = (platform == "youtube" and YOUTUBE_PROXY) or PLATFORM_PROXY
+        if proxy:
+            options = {**options, "proxy": proxy}
     retries: list[dict] | None = None
     attempt = options
     while True:
@@ -154,6 +192,10 @@ def health():
 
 @app.post("/v1/info", dependencies=[Depends(guard)])
 def info(body: InfoRequest):
+    # Repeat lookups are answered here instead of asking the platform again.
+    cached = info_cache.get(str(body.url))
+    if cached and time.monotonic() - cached[0] < LINK_MINUTES * 60:
+        return cached[1]
     try:
         data = extract(ydl_options(extract_flat="in_playlist", playlistend=50), str(body.url), download=False)
     except yt_dlp.utils.DownloadError as error:
@@ -169,6 +211,9 @@ def info(body: InfoRequest):
             {k: f.get(k) for k in ("format_id", "ext", "width", "height", "vcodec", "acodec", "filesize")}
             for f in data.get("formats") or [data]
         ]
+    info_cache[str(body.url)] = (time.monotonic(), result)
+    while len(info_cache) > 200:
+        info_cache.pop(next(iter(info_cache), None), None)
     return result
 
 
@@ -204,6 +249,9 @@ def download_media(body: DownloadRequest, folder: Path) -> Path:
     sizes: dict[str, int] = {}
 
     def enforce_limits(progress):
+        total = progress.get("total_bytes") or progress.get("total_bytes_estimate")
+        if body.progress_id in progresses and total:
+            progresses[body.progress_id] = min(99, int(100 * (progress.get("downloaded_bytes") or 0) / total))
         sizes[progress.get("filename", "")] = progress.get("downloaded_bytes") or 0
         if sum(sizes.values()) > MAX_BYTES:
             exceeded.append(HTTPException(413, "File is larger than the size limit"))
@@ -222,8 +270,10 @@ def download_media(body: DownloadRequest, folder: Path) -> Path:
     # RTMP, RTSP and MMS would not go through the proxy.
     safe = "[protocol!^=rtmp][protocol!=rtsp][protocol!^=mms]"
     if body.type == "audio":
-        options["format"] = f"ba{safe}/b{safe}"
-        options["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}]
+        codec = "mp3" if body.audio_format == "mp3" else "best"
+        prefer = "" if codec == "mp3" else f"ba[acodec^=mp4a]{safe}/"
+        options["format"] = f"{prefer}ba{safe}/b{safe}"
+        options["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": codec}]
     else:
         options["format"] = f"bv*{safe}+ba{safe}/b{safe}"
         # "res" is the shorter side, so portrait videos count correctly.
@@ -316,21 +366,47 @@ def drop_link(token: str):
         shutil.rmtree(entry[1], ignore_errors=True)
 
 
+def link_response(token: str, path: Path, expires: float) -> dict:
+    minutes = max(1, int((expires - time.monotonic()) / 60))
+    return {"path": f"/files/{token}", "filename": path.name, "size": path.stat().st_size, "expires_minutes": minutes}
+
+
 @app.post("/v1/links", dependencies=[Depends(guard)])
 def create_link(body: DownloadRequest):
     """Download on the server and return a temporary link a browser can save."""
-    path, folder = fetch_to_folder(body)
+    wanted = (str(body.url), body.type, body.max_height, body.audio_format)
+    with links_lock:
+        cached = ready.get(wanted)
+        if cached and cached[0] in links:
+            token, expires = cached
+            return link_response(token, links[token][0], expires)
+
+    if body.progress_id:
+        progresses[body.progress_id] = 0
+    try:
+        path, folder = fetch_to_folder(body)
+    finally:
+        progresses.pop(body.progress_id, None)
     slots.release()
     token = secrets.token_urlsafe(32)
+    expires = time.monotonic() + LINK_MINUTES * 60
     with links_lock:
         links[token] = (path, folder)
+        ready[wanted] = (token, expires)
+        for key in [k for k, v in ready.items() if v[0] not in links]:
+            del ready[key]
         oldest = list(links)[:-MAX_LINKS]
     for old in oldest:
         drop_link(old)
     timer = threading.Timer(LINK_MINUTES * 60, drop_link, [token])
     timer.daemon = True
     timer.start()
-    return {"path": f"/files/{token}", "filename": path.name, "size": path.stat().st_size, "expires_minutes": LINK_MINUTES}
+    return link_response(token, path, expires)
+
+
+@app.get("/v1/progress/{progress_id}", include_in_schema=False)
+def progress(progress_id: str):
+    return {"percent": progresses.get(progress_id)}
 
 
 @app.get("/files/{token}", include_in_schema=False)

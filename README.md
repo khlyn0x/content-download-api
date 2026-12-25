@@ -27,6 +27,8 @@ The website has copyable examples.
 | `REQUIRE_API_KEY` | false | `true` rejects requests without the key |
 | `RATE_LIMIT_PER_HOUR` | 60 | requests per visitor IP |
 | `YOUTUBE_PROXY` | none | residential HTTP proxy (`http://user:pass@host:port`) for YouTube links |
+| `PLATFORM_PROXY` | none | same, for all supported platforms |
+| `PLATFORM_DELAY_SECONDS` | 2 | minimum gap between requests to one platform |
 | `MAX_FILE_MB` | 500 | largest download |
 | `DOWNLOAD_TIMEOUT_SECONDS` | 600 | per download |
 | `MAX_CONCURRENT_DOWNLOADS` | 3 | further requests get 429 |
