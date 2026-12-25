@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07040d">
+  <title>LYNO DOWN — حمّل أي حاجة من أي موقع</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/" dir="ltr"><img src="/static/logo.svg" alt="" width="44" height="34"><span>LYNO <b>DOWN</b></span></a>
+    <button id="keyToggle" class="ghost" type="button">كود الدخول</button>
+  </header>
+
+  <main>
+    <img class="hero-logo" src="/static/logo.svg" alt="شعار LYNO DOWN" width="200" height="151">
+    <h1 dir="ltr">LYNO <b>DOWN</b></h1>
+    <p class="tagline">الصق اللينك وحمّل الفيديو أو الصوت أو الملف على طول</p>
+
+    <form id="keyForm" class="card key" hidden>
+      <label for="keyInput">اكتب كود الدخول (بيتحفظ على جهازك بس)</label>
+      <div class="row">
+        <input id="keyInput" type="password" autocomplete="off" dir="ltr" required>
+        <button class="primary">حفظ</button>
+      </div>
+    </form>
+
+    <form id="linkForm" class="search">
+      <input id="url" type="url" inputmode="url" placeholder="https://..." aria-label="لينك المحتوى" dir="ltr" required>
+      <button id="paste" type="button" class="ghost">لصق</button>
+      <button class="primary" id="go">ابحث</button>
+    </form>
+
+    <p id="status" class="status" role="status" hidden></p>
+
+    <section id="result" class="card" hidden>
+      <div class="media">
+        <img id="thumb" alt="" referrerpolicy="no-referrer">
+        <div>
+          <h2 id="title" dir="auto"></h2>
+          <p id="meta" class="muted"></p>
+        </div>
+      </div>
+      <ul id="entries"></ul>
+      <div id="options">
+        <div class="types" role="radiogroup" aria-label="نوع التحميل">
+          <label><input type="radio" name="type" value="video" checked><span>فيديو</span></label>
+          <label><input type="radio" name="type" value="audio"><span>صوت MP3</span></label>
+          <label><input type="radio" name="type" value="file"><span>ملف مباشر</span></label>
+        </div>
+        <label class="quality" id="qualityRow">أقصى جودة
+          <select id="quality">
+            <option value="2160">4K</option><option value="1440">1440p</option>
+            <option value="1080" selected>1080p</option><option value="720">720p</option>
+            <option value="480">480p</option><option value="360">360p</option>
+          </select>
+        </label>
+        <button id="download" class="primary wide" type="button">تحميل</button>
+      </div>
+      <a id="save" class="primary wide save" hidden download></a>
+    </section>
+
+    <ul class="features">
+      <li><strong>مواقع كتير</strong><span>أكتر من ألف موقع مدعوم</span></li>
+      <li><strong>فيديو وصوت</strong><span>اختار الجودة أو حوّل لـ MP3</span></li>
+      <li><strong>من غير برامج</strong><span>من الموبايل أو الكمبيوتر</span></li>
+    </ul>
+  </main>
+
+  <footer>حمّل بس المحتوى اللي ليك حق فيه.</footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>
