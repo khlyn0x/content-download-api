@@ -4,12 +4,15 @@ import shutil
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 import yt_dlp
-from fastapi import Depends, FastAPI, HTTPException
+from yt_dlp.networking.impersonate import ImpersonateTarget
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
@@ -17,7 +20,10 @@ from pydantic import BaseModel, HttpUrl
 
 from .proxy import start_proxy
 
+# Open to everyone unless REQUIRE_API_KEY=true. API_KEY, when sent, skips the rate limit.
 API_KEY = os.environ.get("API_KEY", "")
+REQUIRE_API_KEY = os.environ.get("REQUIRE_API_KEY", "").lower() == "true"
+RATE_LIMIT = int(os.environ.get("RATE_LIMIT_PER_HOUR", "60"))
 MAX_BYTES = int(os.environ.get("MAX_FILE_MB", "500")) * 1024 * 1024
 MAX_SECONDS = int(os.environ.get("DOWNLOAD_TIMEOUT_SECONDS", "600"))
 MAX_CONCURRENT = int(os.environ.get("MAX_CONCURRENT_DOWNLOADS", "3"))
@@ -40,11 +46,28 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-def require_key(key: str | None = Depends(key_header)):
-    if not API_KEY:
-        raise HTTPException(503, "API_KEY is not set on the server")
-    if not key or not secrets.compare_digest(key.encode(), API_KEY.encode()):
+recent: dict[str, deque[float]] = {}
+recent_lock = threading.Lock()
+
+
+def guard(request: Request, key: str | None = Depends(key_header)):
+    if API_KEY and key and secrets.compare_digest(key.encode(), API_KEY.encode()):
+        return
+    if REQUIRE_API_KEY:
         raise HTTPException(401, "Missing or invalid X-API-Key header")
+    # Railway's edge sets X-Real-IP to the visitor's address.
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+    now = time.monotonic()
+    with recent_lock:
+        if len(recent) > 10_000:
+            for old in [k for k, v in recent.items() if now - v[-1] > 3600]:
+                del recent[old]
+        times = recent.setdefault(ip, deque())
+        while times and now - times[0] > 3600:
+            times.popleft()
+        if len(times) >= RATE_LIMIT:
+            raise HTTPException(429, "Hourly limit reached, try again later")
+        times.append(now)
 
 
 class InfoRequest(BaseModel):
@@ -75,6 +98,42 @@ def error_text(error: Exception) -> str:
     return str(error).removeprefix("ERROR: ")
 
 
+# YouTube bot-checks server addresses now and then, and not for every player
+# client. Some sites (Dailymotion) only answer what looks like a real browser.
+YOUTUBE_CLIENTS = ("web_embedded", "tv_simply", "android_vr", None)
+NEEDS_BROWSER = ("No video formats found", "HTTP Error 403")
+
+
+def extract(options: dict, url: str, download: bool) -> dict:
+    """Run yt-dlp, trying other ways in when a site turns the first one down."""
+    retries: list[dict] | None = None
+    attempt = options
+    while True:
+        try:
+            with yt_dlp.YoutubeDL(dict(attempt)) as ydl:  # yt-dlp edits its params
+                return ydl.extract_info(url, download=download)
+        except yt_dlp.utils.DownloadError as error:
+            if retries is None:
+                message = str(error)
+                youtube = "youtu" in (urlsplit(url).hostname or "")
+                if youtube and ("not a bot" in message or "HTTP Error 403" in message):
+                    retries = [
+                        {"extractor_args": {"youtube": {"player_client": [c]}}} if c else {}
+                        for c in YOUTUBE_CLIENTS
+                    ]
+                elif any(text in message for text in NEEDS_BROWSER):
+                    retries = [{"impersonate": ImpersonateTarget("chrome")}]
+                else:
+                    raise
+            if not retries:
+                raise
+            if download:
+                # Leftovers of the failed attempt must not be served as the result.
+                for leftover in Path(options["outtmpl"]).parent.iterdir():
+                    leftover.unlink()
+            attempt = {**options, **retries.pop(0)}
+
+
 @app.get("/", include_in_schema=False)
 def root():
     return FileResponse(STATIC / "index.html")
@@ -85,11 +144,10 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/v1/info", dependencies=[Depends(require_key)])
+@app.post("/v1/info", dependencies=[Depends(guard)])
 def info(body: InfoRequest):
     try:
-        with yt_dlp.YoutubeDL(ydl_options(extract_flat="in_playlist", playlistend=50)) as ydl:
-            data = ydl.extract_info(str(body.url), download=False)
+        data = extract(ydl_options(extract_flat="in_playlist", playlistend=50), str(body.url), download=False)
     except yt_dlp.utils.DownloadError as error:
         raise HTTPException(422, error_text(error))
 
@@ -159,14 +217,13 @@ def download_media(body: DownloadRequest, folder: Path) -> Path:
         options["format"] = f"ba{safe}/b{safe}"
         options["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}]
     else:
-        height = f"[height<=?{body.max_height}]"
-        options["format"] = f"bv*{height}{safe}+ba{safe}/b{height}{safe}"
-        options["format_sort"] = ["res", "vcodec:h264", "acodec:aac"]
+        options["format"] = f"bv*{safe}+ba{safe}/b{safe}"
+        # "res" is the shorter side, so portrait videos count correctly.
+        options["format_sort"] = [f"res:{body.max_height}", "vcodec:h264", "acodec:aac"]
         options["merge_output_format"] = "mp4/mkv"
 
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
-            data = ydl.extract_info(str(body.url), download=True)
+        data = extract(options, str(body.url), download=True)
     except (yt_dlp.utils.DownloadError, yt_dlp.utils.DownloadCancelled) as error:
         if exceeded:
             raise exceeded[0]
@@ -213,10 +270,35 @@ def fetch_to_folder(body: DownloadRequest) -> tuple[Path, Path]:
         raise
 
 
-@app.post("/v1/download", dependencies=[Depends(require_key)], response_class=FileResponse)
+@app.post("/v1/download", dependencies=[Depends(guard)], response_class=FileResponse)
 def download(body: DownloadRequest):
     path, folder = fetch_to_folder(body)
     return TemporaryFileResponse(path, folder)
+
+
+# One endpoint per platform, so each can be copied and used on its own.
+PLATFORMS = {
+    "youtube": ("youtube.com", "youtu.be"),
+    "tiktok": ("tiktok.com",),
+    "instagram": ("instagram.com",),
+    "facebook": ("facebook.com", "fb.watch"),
+    "x": ("x.com", "twitter.com"),
+    "pinterest": ("pinterest.com", "pin.it"),
+    "twitch": ("twitch.tv",),
+    "soundcloud": ("soundcloud.com",),
+    "dailymotion": ("dailymotion.com", "dai.ly"),
+}
+
+
+@app.post("/api/{platform}", dependencies=[Depends(guard)], response_class=FileResponse)
+def platform_download(platform: str, body: DownloadRequest):
+    domains = PLATFORMS.get(platform)
+    if not domains:
+        raise HTTPException(404, f"Unknown platform. Use one of: {', '.join(PLATFORMS)}")
+    host = body.url.host or ""
+    if not any(host == d or host.endswith(f".{d}") for d in domains):
+        raise HTTPException(422, f"This endpoint only takes {' / '.join(domains)} links")
+    return download(body)
 
 
 def drop_link(token: str):
@@ -226,7 +308,7 @@ def drop_link(token: str):
         shutil.rmtree(entry[1], ignore_errors=True)
 
 
-@app.post("/v1/links", dependencies=[Depends(require_key)])
+@app.post("/v1/links", dependencies=[Depends(guard)])
 def create_link(body: DownloadRequest):
     """Download on the server and return a temporary link a browser can save."""
     path, folder = fetch_to_folder(body)

@@ -13,21 +13,13 @@
 <body>
   <header>
     <a class="brand" href="/" dir="ltr"><img src="/static/logo.svg" alt="" width="44" height="34"><span>LYNO <b>DOWN</b></span></a>
-    <button id="keyToggle" class="ghost" type="button">كود الدخول</button>
+    <a class="ghost link" href="#api">API</a>
   </header>
 
   <main>
     <img class="hero-logo" src="/static/logo.svg" alt="شعار LYNO DOWN" width="200" height="151">
     <h1 dir="ltr">LYNO <b>DOWN</b></h1>
     <p class="tagline">الصق اللينك وحمّل الفيديو أو الصوت أو الملف على طول</p>
-
-    <form id="keyForm" class="card key" hidden>
-      <label for="keyInput">اكتب كود الدخول (بيتحفظ على جهازك بس)</label>
-      <div class="row">
-        <input id="keyInput" type="password" autocomplete="off" dir="ltr" required>
-        <button class="primary">حفظ</button>
-      </div>
-    </form>
 
     <form id="linkForm" class="search">
       <input id="url" type="url" inputmode="url" placeholder="https://..." aria-label="لينك المحتوى" dir="ltr" required>
@@ -62,6 +54,20 @@
         <button id="download" class="primary wide" type="button">تحميل</button>
       </div>
       <a id="save" class="primary wide save" hidden download></a>
+    </section>
+
+    <section id="api" class="card" aria-labelledby="apiTitle">
+      <h2 id="apiTitle">الـ API</h2>
+      <p class="muted">اختار المنصة وانسخ الكود.</p>
+      <div id="platforms" class="chips" role="group" aria-label="المنصة"></div>
+      <div class="code-head"><span class="muted">الرابط</span><button type="button" class="ghost" data-copy="endpoint">نسخ</button></div>
+      <pre id="endpoint" dir="ltr"></pre>
+      <div class="code-head">
+        <div id="langs" class="chips" role="group" aria-label="اللغة"></div>
+        <button type="button" class="ghost" data-copy="snippet">نسخ</button>
+      </div>
+      <pre id="snippet" dir="ltr"></pre>
+      <a class="muted" href="/docs">كل تفاصيل الـ API</a>
     </section>
 
     <ul class="features">
