@@ -1,8 +1,6 @@
 const $ = (id) => document.getElementById(id);
-const KEY = "lyno_key";
 let current = ""; // the URL the result card belongs to
 
-const read = () => localStorage.getItem(KEY) || "";
 const typeValue = () => document.querySelector("input[name=type]:checked").value;
 
 function status(text, kind = "") {
@@ -11,14 +9,9 @@ function status(text, kind = "") {
   $("status").className = `status ${kind}`;
 }
 
-function askKey() {
-  $("keyForm").hidden = false;
-  $("keyInput").focus();
-}
-
 function arabicError(code, detail) {
-  if (code === 401) return "كود الدخول غلط أو ناقص.";
   if (code === 413) return "الملف أكبر من الحد المسموح.";
+  if (/hourly limit/i.test(detail)) return "وصلت للحد الأقصى في الساعة، جرّب بعدين.";
   if (code === 429) return "فيه تحميلات كتير دلوقتي، جرّب كمان شوية.";
   if (code === 504) return "التحميل أخد وقت طويل.";
   if (/not a bot/i.test(detail)) return "الموقع ده بيطلب تأكيد إنك مش روبوت ورفض السيرفر. جرّب تاني بعد شوية.";
@@ -34,7 +27,7 @@ async function api(path, body) {
   try {
     response = await fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": read() },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
   } catch {
@@ -42,7 +35,6 @@ async function api(path, body) {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401) askKey();
     const detail = typeof data.detail === "string" ? data.detail : "";
     const error = new Error(arabicError(response.status, detail));
     error.code = response.status;
@@ -103,7 +95,6 @@ async function busy(message, work) {
 
 $("linkForm").onsubmit = (event) => {
   event.preventDefault();
-  if (!read()) return askKey();
   const url = $("url").value.trim();
   $("result").hidden = true;
   busy("بدوّر على المحتوى…", async () => {
@@ -134,16 +125,6 @@ $("download").onclick = () => busy("بحمّل على السيرفر… ممكن
 
 document.querySelectorAll("input[name=type]").forEach((radio) => (radio.onchange = () => setType(radio.value)));
 $("url").oninput = () => { $("result").hidden = true; status(""); };
-$("keyToggle").onclick = () => ($("keyForm").hidden ? askKey() : ($("keyForm").hidden = true));
-$("keyForm").onsubmit = (event) => {
-  event.preventDefault();
-  const key = $("keyInput").value.trim();
-  if (!/^[\x21-\x7e]+$/.test(key)) return status("الكود لازم يكون حروف إنجليزي وأرقام.", "error");
-  localStorage.setItem(KEY, key);
-  $("keyInput").value = "";
-  $("keyForm").hidden = true;
-  status("اتحفظ الكود.");
-};
 $("paste").onclick = async () => {
   try {
     $("url").value = (await navigator.clipboard.readText()).trim();
@@ -152,4 +133,63 @@ $("paste").onclick = async () => {
     $("url").focus();
   }
 };
-if (!read()) $("keyForm").hidden = false;
+
+// The API section: one endpoint and a ready snippet per platform.
+const PLATFORMS = [
+  ["youtube", "YouTube", "https://youtu.be/VIDEO_ID"],
+  ["tiktok", "TikTok", "https://www.tiktok.com/@user/video/ID"],
+  ["instagram", "Instagram", "https://www.instagram.com/reel/ID/"],
+  ["facebook", "Facebook", "https://www.facebook.com/watch/?v=ID"],
+  ["x", "X (Twitter)", "https://x.com/user/status/ID"],
+  ["pinterest", "Pinterest", "https://www.pinterest.com/pin/ID/"],
+  ["twitch", "Twitch", "https://clips.twitch.tv/CLIP"],
+  ["soundcloud", "SoundCloud", "https://soundcloud.com/user/track"],
+  ["dailymotion", "Dailymotion", "https://www.dailymotion.com/video/ID"],
+];
+const LANGS = ["cURL", "JavaScript", "Python"];
+let platform = PLATFORMS[0];
+let lang = LANGS[0];
+
+function snippet() {
+  const [id, , example] = platform;
+  const url = `${location.origin}/api/${id}`;
+  const body = JSON.stringify(id === "soundcloud" ? { url: example, type: "audio" } : { url: example });
+  if (lang === "cURL")
+    return `curl -X POST "${url}" \\\n  -H "Content-Type: application/json" \\\n  -d '${body}' \\\n  -OJ --fail-with-body`;
+  if (lang === "JavaScript")
+    return `// Node 18+\nimport { writeFile } from "node:fs/promises";\n\nconst res = await fetch("${url}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify(${body}),\n});\nif (!res.ok) throw new Error(await res.text());\nawait writeFile("download.${id === "soundcloud" ? "mp3" : "mp4"}", Buffer.from(await res.arrayBuffer()));`;
+  return `import requests\n\nres = requests.post(\n    "${url}",\n    json=${body},\n    timeout=900,\n)\nres.raise_for_status()\nwith open("download.${id === "soundcloud" ? "mp3" : "mp4"}", "wb") as f:\n    f.write(res.content)`;
+}
+
+function chips(box, items, label, selected, pick) {
+  box.replaceChildren(...items.map((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label(item);
+    button.setAttribute("aria-pressed", item === selected);
+    button.onclick = () => { pick(item); renderApi(); };
+    return button;
+  }));
+}
+
+function renderApi() {
+  chips($("platforms"), PLATFORMS, (p) => p[1], platform, (p) => (platform = p));
+  chips($("langs"), LANGS, (l) => l, lang, (l) => (lang = l));
+  $("endpoint").textContent = `${location.origin}/api/${platform[0]}`;
+  $("snippet").textContent = snippet();
+}
+
+document.querySelectorAll("[data-copy]").forEach((button) => {
+  button.onclick = async () => {
+    const id = button.dataset.copy;
+    const text = $(id).textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "اتنسخ";
+    } catch {
+      button.textContent = "ماتنسخش";
+    }
+    setTimeout(() => (button.textContent = "نسخ"), 1500);
+  };
+});
+renderApi();
