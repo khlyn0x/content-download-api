@@ -404,6 +404,46 @@ def create_link(body: DownloadRequest):
     return link_response(token, path, expires)
 
 
+# Platforms whose media address also opens from the visitor's own connection.
+# YouTube ties its address to the server's IP and TikTok wants the server's
+# cookies, so both are left out. Instagram is unconfirmed (the test reels had no sound).
+DIRECT_PLATFORMS = ("facebook", "x", "pinterest", "twitch")
+
+
+def direct_format(data: dict, max_height: int) -> dict | None:
+    """The best single MP4 with picture and sound that needs no cookies."""
+    def shorter_side(f):
+        return min(f.get("width") or 0, f.get("height") or 0) or f.get("height") or 0
+
+    usable = [
+        f for f in data.get("formats") or [data]
+        if f.get("url", "").startswith("https://")
+        and f.get("protocol") in ("https", None)
+        and f.get("ext") == "mp4"
+        and f.get("vcodec") != "none" and f.get("acodec") != "none"
+        and "dash" not in str(f.get("format_id"))
+        and not f.get("cookies")
+    ]
+    fitting = [f for f in usable if shorter_side(f) <= max_height]
+    if fitting:
+        return max(fitting, key=lambda f: (shorter_side(f), f.get("tbr") or 0))
+    return min(usable, key=shorter_side, default=None)
+
+
+@app.post("/v1/direct", dependencies=[Depends(guard)])
+def direct(body: DownloadRequest):
+    """The platform's own media address, so nothing is stored on this server."""
+    url = str(body.url)
+    if body.type != "video" or platform_of(url) not in DIRECT_PLATFORMS:
+        return {"url": None}
+    try:
+        data = extract(ydl_options(extract_flat="in_playlist"), url, download=False)
+    except yt_dlp.utils.DownloadError as error:
+        raise HTTPException(422, error_text(error))
+    found = None if data.get("entries") is not None else direct_format(data, body.max_height)
+    return {"url": found["url"] if found else None}
+
+
 @app.get("/v1/progress/{progress_id}", include_in_schema=False)
 def progress(progress_id: str):
     return {"percent": progresses.get(progress_id)}
