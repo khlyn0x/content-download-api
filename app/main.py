@@ -75,6 +75,25 @@ def error_text(error: Exception) -> str:
     return str(error).removeprefix("ERROR: ")
 
 
+# YouTube bot-checks server addresses now and then, and not for every player
+# client. None is yt-dlp's default set.
+YOUTUBE_CLIENTS = (None, "web_embedded", "tv_simply", "android_vr", None)
+
+
+def extract(options: dict, url: str, download: bool) -> dict:
+    for attempt, client in enumerate(YOUTUBE_CLIENTS, 1):
+        if client:
+            options = {**options, "extractor_args": {"youtube": {"player_client": [client]}}}
+        else:
+            options = {k: v for k, v in options.items() if k != "extractor_args"}
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                return ydl.extract_info(url, download=download)
+        except yt_dlp.utils.DownloadError as error:
+            if "not a bot" not in str(error) or attempt == len(YOUTUBE_CLIENTS):
+                raise
+
+
 @app.get("/", include_in_schema=False)
 def root():
     return FileResponse(STATIC / "index.html")
@@ -88,8 +107,7 @@ def health():
 @app.post("/v1/info", dependencies=[Depends(require_key)])
 def info(body: InfoRequest):
     try:
-        with yt_dlp.YoutubeDL(ydl_options(extract_flat="in_playlist", playlistend=50)) as ydl:
-            data = ydl.extract_info(str(body.url), download=False)
+        data = extract(ydl_options(extract_flat="in_playlist", playlistend=50), str(body.url), download=False)
     except yt_dlp.utils.DownloadError as error:
         raise HTTPException(422, error_text(error))
 
@@ -165,8 +183,7 @@ def download_media(body: DownloadRequest, folder: Path) -> Path:
         options["merge_output_format"] = "mp4/mkv"
 
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
-            data = ydl.extract_info(str(body.url), download=True)
+        data = extract(options, str(body.url), download=True)
     except (yt_dlp.utils.DownloadError, yt_dlp.utils.DownloadCancelled) as error:
         if exceeded:
             raise exceeded[0]
