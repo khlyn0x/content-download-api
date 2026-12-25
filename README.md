@@ -1,7 +1,8 @@
-# Content Download API
+# LYNO DOWN
 
 Downloads video, audio and files from websites (yt-dlp supports 1000+ sites).
-Interactive docs are at `/docs`. Every `/v1` call needs the `X-API-Key` header.
+The website is at `/` (it asks for the access code, which is `API_KEY`).
+Interactive API docs are at `/docs`. Every `/v1` call needs the `X-API-Key` header.
 
 ```sh
 # Title and available formats (or playlist entries)
@@ -12,6 +13,9 @@ curl -X POST $BASE/v1/info -H "X-API-Key: $API_KEY" -H 'Content-Type: applicatio
 curl -X POST $BASE/v1/download -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
   -d '{"url":"https://...","type":"video","max_height":720}' -OJ
 ```
+
+`POST /v1/links` takes the same body as `/v1/download` and returns a temporary
+`/files/...` link (10 minutes, 6 files kept). The website uses it.
 
 | Variable | Default | |
 |---|---|---|

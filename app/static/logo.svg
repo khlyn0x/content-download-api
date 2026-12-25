@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="270 258 782 589" role="img" aria-label="LYNO DOWN">
+  <defs>
+    <linearGradient id="l" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#d81cff"/><stop offset=".42" stop-color="#7d00f5"/><stop offset=".72" stop-color="#1c0042"/><stop offset="1" stop-color="#4c00a8"/></linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e21dff"/><stop offset="1" stop-color="#7300f0"/></linearGradient>
+    <linearGradient id="m" gradientUnits="userSpaceOnUse" x1="280" y1="800" x2="1040" y2="450"><stop stop-color="#d414ff"/><stop offset=".3" stop-color="#7a00f2"/><stop offset=".55" stop-color="#c608ff"/><stop offset=".8" stop-color="#6500d8"/><stop offset="1" stop-color="#a80cff"/></linearGradient>
+    <linearGradient id="u" gradientUnits="userSpaceOnUse" x1="340" y1="0" x2="750" y2="0"><stop stop-color="#3a0088" stop-opacity="0"/><stop offset=".45" stop-color="#7a00ff"/><stop offset=".68" stop-color="#d414ff"/><stop offset="1" stop-color="#3f0094"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2a0066"/><stop offset=".45" stop-color="#7c00f5"/><stop offset="1" stop-color="#da20ff"/></linearGradient>
+  </defs>
+  <path fill="url(#l)" d="M368 371 496 266 493 605 368 697Z"/>
+  <path fill="url(#a)" d="M516 452H660L736 529 660 599Z"/>
+  <path fill="url(#b)" d="M744 684 821 614 1030 817H876Z"/>
+  <path fill="url(#m)" d="M279 794 493 603V668H611L846 452H1044L918 552H878Q866 553 857 561L636 761H372Q345 762 328 771Z"/>
+  <path fill="url(#u)" d="M340 777H642L733 695 752 716 619 839H340Z"/>
+  <path fill="none" stroke="#f06bff" stroke-opacity=".55" stroke-width="5" d="M370 690V373L494 271"/>
+</svg>

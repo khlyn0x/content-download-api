@@ -12,6 +12,7 @@ import yt_dlp
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, HttpUrl
 
 from .proxy import start_proxy
@@ -27,7 +28,15 @@ os.environ.pop("NO_PROXY", None)
 PROXY = start_proxy()
 slots = threading.BoundedSemaphore(MAX_CONCURRENT)
 
-app = FastAPI(title="Content Download API", version="1.0.0")
+# Files waiting to be saved from the website: token -> (path, folder).
+LINK_MINUTES = 10
+MAX_LINKS = 6
+links: dict[str, tuple[Path, Path]] = {}
+links_lock = threading.Lock()
+STATIC = Path(__file__).parent / "static"
+
+app = FastAPI(title="LYNO DOWN", version="1.1.0")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
@@ -66,9 +75,9 @@ def error_text(error: Exception) -> str:
     return str(error).removeprefix("ERROR: ")
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def root():
-    return {"name": app.title, "docs": "/docs", "endpoints": ["POST /v1/info", "POST /v1/download"]}
+    return FileResponse(STATIC / "index.html")
 
 
 @app.get("/health")
@@ -189,18 +198,55 @@ class TemporaryFileResponse(FileResponse):
             slots.release()
 
 
-@app.post("/v1/download", dependencies=[Depends(require_key)], response_class=FileResponse)
-def download(body: DownloadRequest):
+def fetch_to_folder(body: DownloadRequest) -> tuple[Path, Path]:
+    """Download into a new temporary folder, holding one of the slots."""
     if not slots.acquire(blocking=False):
         raise HTTPException(429, "Too many downloads in progress, try again shortly")
     folder = Path(tempfile.mkdtemp(prefix="dl-"))
     try:
         if body.type == "file":
-            path = download_file(str(body.url), folder)
-        else:
-            path = download_media(body, folder)
-        return TemporaryFileResponse(path, folder)
+            return download_file(str(body.url), folder), folder
+        return download_media(body, folder), folder
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         slots.release()
         raise
+
+
+@app.post("/v1/download", dependencies=[Depends(require_key)], response_class=FileResponse)
+def download(body: DownloadRequest):
+    path, folder = fetch_to_folder(body)
+    return TemporaryFileResponse(path, folder)
+
+
+def drop_link(token: str):
+    with links_lock:
+        entry = links.pop(token, None)
+    if entry:
+        shutil.rmtree(entry[1], ignore_errors=True)
+
+
+@app.post("/v1/links", dependencies=[Depends(require_key)])
+def create_link(body: DownloadRequest):
+    """Download on the server and return a temporary link a browser can save."""
+    path, folder = fetch_to_folder(body)
+    slots.release()
+    token = secrets.token_urlsafe(32)
+    with links_lock:
+        links[token] = (path, folder)
+        oldest = list(links)[:-MAX_LINKS]
+    for old in oldest:
+        drop_link(old)
+    timer = threading.Timer(LINK_MINUTES * 60, drop_link, [token])
+    timer.daemon = True
+    timer.start()
+    return {"path": f"/files/{token}", "filename": path.name, "size": path.stat().st_size, "expires_minutes": LINK_MINUTES}
+
+
+@app.get("/files/{token}", include_in_schema=False)
+def saved_file(token: str):
+    entry = links.get(token)
+    if not entry:
+        raise HTTPException(404, "This link has expired, download again")
+    # Always an attachment, so a downloaded page never runs on this origin.
+    return FileResponse(entry[0], filename=entry[0].name, headers={"X-Content-Type-Options": "nosniff"})
